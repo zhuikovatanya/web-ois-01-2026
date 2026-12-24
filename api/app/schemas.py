@@ -49,6 +49,8 @@ class EventUpdate(BaseModel):
 
 class EventRead(EventBase):
     id: int
+    free_seats: int = Field(examples=[38], description="Свободные места: вместимость минус активные записи")
+    tags: list[str] = Field(default_factory=list, examples=[["лекция", "IT"]])
 
 
 class EventPage(BaseModel):
