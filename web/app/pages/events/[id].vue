@@ -4,7 +4,7 @@ import type { EventItem } from '~/types/api'
 const route = useRoute()
 const config = useRuntimeConfig()
 
-const { data: event, error, refresh } = await useFetch<EventItem>(() => `/api/events/${route.params.id}`)
+const { data: fetchedEvent, error, refresh } = await useFetch<EventItem>(() => `/api/events/${route.params.id}`)
 
 if (error.value) {
   const notFound = error.value.status === 404 || error.value.status === 422
@@ -16,11 +16,31 @@ if (error.value) {
   })
 }
 
-const STATUS: Record<string, string> = {
-  pending: 'На модерации',
-  rejected: 'Отклонено',
-  cancelled: 'Отменено',
-}
+const lastEvent = shallowRef(fetchedEvent.value)
+watch(fetchedEvent, (value) => { if (value) lastEvent.value = value })
+const event = computed(() => fetchedEvent.value ?? lastEvent.value)
+const statuses = useLiveStatus()
+const connected = useLiveConnected()
+const viewers = ref<number | null>(null)
+const statusNow = computed(() => {
+  const current = event.value
+  if (!current) return undefined
+  if (error.value?.status === 404) return 'unavailable'
+  return statuses.value[current.id] ?? current.status
+})
+// A reconnect may have missed cancellation. A fresh API read reconciles the detail.
+watch(connected, (online) => { if (online) void refresh() })
+let stopViewers: (() => void) | undefined
+onMounted(() => {
+  watch(() => statusNow.value === "published" ? event.value?.id : undefined, (id) => {
+    stopViewers?.()
+    if (!id) return
+    stopViewers = watchVisibleStream(`/api/live/events/${id}/viewers`, (source) => {
+      source.addEventListener('viewers', (message) => { viewers.value = JSON.parse(message.data) })
+    }, () => { viewers.value = null })
+  }, { immediate: true })
+})
+onBeforeUnmount(() => stopViewers?.())
 
 const when = computed(() =>
     event.value ? `${formatDate(event.value.starts_at)}, ${formatTimeRange(event.value.starts_at, event.value.ends_at)}` : '',
@@ -58,11 +78,13 @@ useSeoMeta({
       <dt>Где</dt>
       <dd>{{ event.room?.name }}, {{ event.room?.building }}</dd>
       <dt>Места</dt>
-      <dd><SeatsLabel :event="event" show-capacity /></dd>
+      <dd><SeatsLabel v-if="statusNow === 'published'" :event="event" show-capacity /><span v-else>мест нет</span></dd>
     </dl>
 
     <p class="event__description">{{ event.description }}</p>
 
-    <RegisterButton v-if="event.status === 'published'" :event="event" @changed="refresh()" />
+    <p v-if="viewers !== null">Сейчас смотрят: {{ viewers }}</p>
+
+    <RegisterButton v-if="statusNow === 'published'" :event="event" @changed="refresh()" />
   </article>
 </template>

@@ -22,9 +22,10 @@ def notify_seats(session: Session, event_id: int) -> None:
 
 def seats_snapshot(session: Session) -> list[dict]:
     rows = session.execute(
-        select(Event.id, FREE_SEATS).where(Event.status == "published", Event.starts_at > func.now())
+        select(Event.id, FREE_SEATS, Event.capacity).where(Event.status == "published", Event.starts_at > func.now())
     ).all()
-    return [{"event_id": event_id, "free_seats": free} for event_id, free in rows]
+    return [{"event_id": event_id, "free_seats": max(0, free), "status": "published", "capacity": capacity}
+            for event_id, free, capacity in rows]
 
 @dataclass(eq=False)
 class Subscription:
@@ -71,3 +72,31 @@ class SeatsHub:
                 await asyncio.sleep(2)
 
 hub = SeatsHub()
+
+class ViewersHub:
+    def __init__(self) -> None:
+        self._queues: dict[int, set[asyncio.Queue[int]]] = {}
+
+    def _broadcast(self, queues: set[asyncio.Queue[int]]) -> None:
+        for queue in queues:
+            if queue.full():
+                queue.get_nowait()
+            queue.put_nowait(len(queues))
+
+    def subscribe(self, event_id: int) -> asyncio.Queue[int]:
+        queue: asyncio.Queue[int] = asyncio.Queue(maxsize=1)
+        queues = self._queues.setdefault(event_id, set())
+        queues.add(queue)
+        self._broadcast(queues)
+        return queue
+
+    def unsubscribe(self, event_id: int, queue: asyncio.Queue[int]) -> None:
+        queues = self._queues[event_id]
+        queues.discard(queue)
+        if queues:
+            self._broadcast(queues)
+        else:
+            del self._queues[event_id]
+
+
+viewers = ViewersHub()
