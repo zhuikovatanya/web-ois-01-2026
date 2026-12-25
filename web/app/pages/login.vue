@@ -48,5 +48,6 @@ useSeoMeta({ title: 'Вход', robots: 'noindex' })
     </label>
     <p v-if="error" class="form__error" role="alert">{{ error }}</p>
     <button class="button" :disabled="pending">{{ pending ? 'Входим…' : 'Войти' }}</button>
+    <p><NuxtLink :to="{ path: '/register', query: { next } }">Нет аккаунта? Регистрация</NuxtLink></p>
   </form>
 </template>

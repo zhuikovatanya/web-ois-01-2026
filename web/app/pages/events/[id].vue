@@ -1,8 +1,15 @@
 <script setup lang="ts">
 import type { EventItem } from '~/types/api'
 
+interface Participant {
+  user_id: number
+  full_name: string
+  created_at: string
+}
+
 const route = useRoute()
 const config = useRuntimeConfig()
+const user = useUser()
 
 const { data: event, error, refresh } = await useFetch<EventItem>(() => `/api/events/${route.params.id}`)
 
@@ -16,6 +23,8 @@ if (error.value) {
   })
 }
 
+const timeOf = (iso: string) => new Intl.DateTimeFormat('ru-RU', { timeZone: 'Asia/Tomsk', hour: '2-digit', minute: '2-digit' }).format(new Date(iso))
+
 const STATUS: Record<string, string> = {
   pending: 'На модерации',
   rejected: 'Отклонено',
@@ -28,6 +37,15 @@ const when = computed(() =>
 
 const description = computed(() =>
     event.value ? `${when.value}, ${event.value.room.name}. ${event.value.description}` : '',
+)
+
+// Кнопка «Изменить» и список участников — только администратору и организаторам клуба (BR-10).
+const canManage = computed(() => canManageClub(user.value, event.value?.club_id ?? -1))
+
+// Список участников грузится в браузере: в HTML страницы с сервера его нет.
+const { data: participants } = await useFetch<Participant[]>(
+    () => `/bff/events/${route.params.id}/participants`,
+    { server: false, immediate: canManage.value, watch: [canManage] },
 )
 
 useSeoMeta({
@@ -47,24 +65,42 @@ useSeoMeta({
 </script>
 
 <template>
-  <article v-if="event" class="event">
-    <NuxtLink to="/" class="back">← Вся афиша</NuxtLink>
-    <p class="card__club">{{ event.club?.name }}</p>
-    <h1>{{ event.title }}</h1>
+  <div>
+    <article v-if="event && route.name === 'events-id'" class="event">
+      <NuxtLink to="/" class="back">← Вся афиша</NuxtLink>
+      <p class="card__club">{{ event.club?.name }}</p>
+      <h1>{{ event.title }}</h1>
 
-    <dl class="facts">
-      <dt>Когда</dt>
-      <dd>{{ when }}</dd>
-      <dt>Где</dt>
-      <dd>{{ event.room?.name }}, {{ event.room?.building }}</dd>
-      <dt>Места</dt>
-      <dd class="seats" :class="{ 'seats--none': event.free_seats <= 0 }">
-        {{ seatsLabel(event.free_seats) }} из {{ event.capacity }}
-      </dd>
-    </dl>
+      <dl class="facts">
+        <dt>Когда</dt>
+        <dd>{{ when }}</dd>
+        <dt>Где</dt>
+        <dd>{{ event.room?.name }}, {{ event.room?.building }}</dd>
+        <dt>Места</dt>
+        <dd class="seats" :class="{ 'seats--none': event.free_seats <= 0 }">
+          {{ seatsLabel(event.free_seats) }} из {{ event.capacity }}
+        </dd>
+      </dl>
 
-    <p class="event__description">{{ event.description }}</p>
+      <p class="event__description">{{ event.description }}</p>
 
-    <RegisterButton v-if="event.status === 'published'" :event="event" @changed="refresh()" />
-  </article>
+      <p v-if="event.status !== 'published'" class="form__hint">{{ STATUS[event.status] ?? event.status }}</p>
+
+      <NuxtLink v-if="canManage" class="button button--ghost" :to="`/events/${event.id}/edit`">Изменить</NuxtLink>
+
+      <RegisterButton v-if="event.status === 'published'" :event="event" @changed="refresh()" />
+
+      <section v-if="canManage" class="participants">
+        <h2>Участники ({{ participants?.length ?? 0 }})</h2>
+        <ol v-if="participants?.length">
+          <li v-for="p in participants" :key="p.user_id">
+            {{ p.full_name }}, записан {{ formatDate(p.created_at) }}, {{ timeOf(p.created_at) }}
+          </li>
+        </ol>
+        <p v-else>Пока никто не записан.</p>
+      </section>
+    </article>
+
+    <NuxtPage />
+  </div>
 </template>
