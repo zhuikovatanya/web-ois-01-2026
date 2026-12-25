@@ -25,6 +25,10 @@ export default defineNuxtConfig({
     '/api/**': { proxy: `${process.env.API_INTERNAL_URL ?? 'http://localhost:8000'}/api/**` },
   },
 
-  vite: polling ? { server: { watch: { usePolling: true, interval: 300 } } } : {},
+  vite: {
+    ...(polling ? { server: { watch: { usePolling: true, interval: 300 } } } : {}),
+    // Обходит ошибку INVALID_EXTERNAL_ID при SSR-сборке (unctx помечается и внешним, и внутренним модулем).
+    ssr: { noExternal: ['unctx'] },
+  },
   watchers: polling ? { chokidar: { usePolling: true, interval: 300 } } : {},
 })

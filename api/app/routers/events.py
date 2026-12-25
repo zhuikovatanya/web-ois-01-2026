@@ -7,7 +7,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload, with_expression
 
-from app.auth import CurrentUser, ensure_can_manage
+from app.auth import CurrentUser, OptionalUser, can_see_unpublished, ensure_can_manage
 from app.db import SessionDep, violated_constraint
 from app.models import Club, Event, Registration, Room
 from app.schemas import ErrorResponse, EventCreate, EventPage, EventRead, EventUpdate
@@ -122,8 +122,18 @@ def list_events(
     return {"items": items, "total": total, "page": page, "size": size}
 
 
-@router.get("/{event_id}", response_model=EventRead, responses=NOT_FOUND, summary="Одно мероприятие")
-def get_event(event_id: int, session: SessionDep):
+@router.get(
+    "/{event_id}",
+    response_model=EventRead,
+    responses=NOT_FOUND,
+    summary="Одно мероприятие",
+    description="Неопубликованное мероприятие видят только администратор и организаторы его клуба; остальным — 404 (BR-9).",
+)
+def get_event(event_id: int, user: OptionalUser, session: SessionDep):
+    event = session.get(Event, event_id)
+    if event is None or (event.status != "published" and not can_see_unpublished(user, event.club)):
+        # 404, а не 403: ответ 403 подтвердил бы, что мероприятие существует.
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Мероприятие не найдено")
     return load_for_read(session, event_id)
 
 

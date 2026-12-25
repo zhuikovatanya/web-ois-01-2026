@@ -8,16 +8,32 @@ from app.models import Room as RoomModel
 
 router = APIRouter(prefix="/api", tags=["Справочники"])
 
+NOT_FOUND_CLUB = {404: {"model": ErrorResponse, "description": "Клуб не найден"}}
+
 
 @router.get("/clubs", response_model=list[Club], summary="Клубы")
 def list_clubs(session: SessionDep):
-    return session.scalars(select(ClubModel)).order_by(ClubModel.name).all()
+    # Сортировка задаётся в запросе; раньше была вызвана у результата scalars() и падала.
+    return session.scalars(select(ClubModel).order_by(ClubModel.name)).all()
+
+
+@router.get(
+    "/clubs/slug/{slug}",
+    response_model=Club,
+    responses=NOT_FOUND_CLUB,
+    summary="Клуб по slug",
+)
+def get_club_by_slug(slug: str, session: SessionDep):
+    club = session.scalar(select(ClubModel).where(ClubModel.slug == slug))
+    if club is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Клуб не найден")
+    return club
 
 
 @router.get(
     "/clubs/{club_id}",
     response_model=Club,
-    responses={404: {"model": ErrorResponse, "description": "Клуб не найден"}},
+    responses=NOT_FOUND_CLUB,
     summary="Один клуб",
 )
 def get_club(club_id: int, session: SessionDep):

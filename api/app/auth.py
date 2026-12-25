@@ -21,6 +21,23 @@ def get_current_user(request: Request, session: SessionDep) -> User:
 
 CurrentUser = Annotated[User, Depends(get_current_user)]
 
+def get_optional_user(request: Request, session: SessionDep) -> User | None:
+    """Пользователь, если вошёл; иначе None. Без входа не отвечает 401: нужно для проверки видимости."""
+    try:
+        return get_current_user(request, session)
+    except HTTPException:
+        return None
+
+OptionalUser = Annotated[User | None, Depends(get_optional_user)]
+
+def can_see_unpublished(user: User | None, club: Club) -> bool:
+    """BR-9: неопубликованное видят администратор и организаторы этого клуба."""
+    if user is None:
+        return False
+    if user.role == "admin":
+        return True
+    return user.role == "organizer" and club in user.clubs
+
 def ensure_can_manage(user: User, club: Club) -> None:
     if user.role == "admin":
         return
