@@ -1,5 +1,4 @@
 import logging
-import logging
 
 from tests.conftest import in_days
 

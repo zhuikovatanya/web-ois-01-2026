@@ -48,9 +48,6 @@ migrate:
 migration:
 	docker compose exec api alembic revision --autogenerate -m "$(m)"
 
-db-seed:
-	docker compose exec api python -m app.seed
-
 db-drop:
 	docker compose exec db psql -U webois -d webois -c "DROP SCHEMA public CASCADE; CREATE SCHEMA public;"
 
@@ -61,10 +58,19 @@ db-reset: db-drop migrate db-seed
 
 # TESTS
 
-TEST_DB_URL := postgresql+psycopg://webois:webois@db:5432/webois_test
+TEST_DB_URL ?= postgresql+psycopg://webois:webois@db:5432/webois_test
 
+PYTEST ?= docker compose exec -e DATABASE_URL=$(TEST_DB_URL) -e ENVIRONMENT=test api python -m pytest
+
+.PHONY: test test-fast cov
 test:
-	docker compose exec -e DATABASE_URL=$(TEST_DB_URL) -e ENVIRONMENT=test api pytest $(a)
+	$(PYTEST) $(a)
+
+test-fast:
+	$(PYTEST) -m "not slow" $(a)
+
+cov:
+	$(PYTEST) --cov=app --cov-report=term-missing $(a)
 
 # FRONT
 

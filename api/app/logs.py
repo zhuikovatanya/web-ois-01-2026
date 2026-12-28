@@ -6,6 +6,8 @@ from contextvars import ContextVar
 from time import perf_counter
 from uuid import uuid4
 
+from starlette.responses import JSONResponse
+
 from app.settings import Settings
 
 request_id_var: ContextVar[str] = ContextVar("request_id", default="-")
@@ -71,8 +73,12 @@ class RequestLogMiddleware:
         token = request_id_var.set(request_id)
         started = perf_counter()
 
+        response_started = False
+
         async def send_with_id(message):
+            nonlocal response_started
             if message["type"] == "http.response.start":
+                response_started = True
                 message["headers"] = [*message.get("headers", []), (b"x-request-id", request_id.encode())]
                 access_log.info(
                     "%s %s → %s за %d мс",
@@ -88,5 +94,14 @@ class RequestLogMiddleware:
 
         try:
             await self.app(scope, receive, send_with_id)
+        except Exception:
+            access_log.exception(
+                "Необработанная ошибка %s %s", scope["method"], scope["path"],
+                extra={"request_id": request_id, "method": scope["method"], "path": scope["path"]},
+            )
+            if response_started:
+                raise
+            response = JSONResponse({"detail": "Внутренняя ошибка сервера"}, status_code=500)
+            await response(scope, receive, send_with_id)
         finally:
             request_id_var.reset(token)
