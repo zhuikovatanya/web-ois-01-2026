@@ -113,6 +113,7 @@ class Event(Base):
     room: Mapped[Room] = relationship()
     author: Mapped[User] = relationship()
 
+    full_notice_queued: Mapped[bool] = mapped_column(server_default=text("false"))
     free_seats: Mapped[int | None] = query_expression()
 
     def __str__(self) -> str:

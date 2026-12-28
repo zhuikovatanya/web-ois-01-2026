@@ -56,6 +56,12 @@ def update_event(event_id: int, payload: EventUpdate, user: CurrentUser, service
     return service.update(user, event_id, payload.model_dump(exclude_unset=True))
 
 
+@router.post("/{event_id}/cancel", response_model=EventRead,
+             responses={**NOT_FOUND, **CONFLICT, **FORBIDDEN}, summary="Отменить мероприятие")
+def cancel_event(event_id: int, user: CurrentUser, service: EventServiceDep):
+    return service.cancel(user, event_id)
+
+
 @router.delete(
     "/{event_id}",
     status_code=status.HTTP_204_NO_CONTENT,

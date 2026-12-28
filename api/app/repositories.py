@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import select, func
+from sqlalchemy import delete, select, update, func
 from sqlalchemy.orm import Session, selectinload, with_expression
 
 from app.models import Club, Room, Registration, Event, User, OutboxMessage, FREE_SEATS
@@ -29,6 +29,11 @@ class EventRepository:
 
     def get(self, event_id: int, *, lock: bool = False) -> Event | None:
         return self.session.get(Event, event_id, with_for_update=lock)
+
+    def claim_full_notice(self, event_id: int) -> bool:
+        stmt = (update(Event).where(Event.id == event_id, Event.full_notice_queued.is_(False))
+                .values(full_notice_queued=True).returning(Event.id))
+        return self.session.scalar(stmt) is not None
 
     def get_for_read(self, event_id: int) -> Event | None:
         return self.session.get(Event, event_id, options=FOR_READ, populate_existing=True)
@@ -126,13 +131,27 @@ class OutboxRepository:
     def add(self, *, kind: str, recipient: str, subject: str, body: str) -> None:
         self.session.add(OutboxMessage(kind=kind, recipient=recipient, subject=subject, body=body))
 
-    def take_pending(self, limit: int, max_attempts: int) -> list[OutboxMessage]:
+    def purge_delivered(self, before: datetime) -> int:
+        return self.session.execute(delete(OutboxMessage).where(
+            OutboxMessage.sent_at.is_not(None), OutboxMessage.sent_at < before)).rowcount
+
+    def stats(self, max_attempts: int, now: datetime) -> dict:
+        count = func.count()
+        pending, exhausted, oldest = self.session.execute(select(
+            count.filter(OutboxMessage.attempts < max_attempts),
+            count.filter(OutboxMessage.attempts >= max_attempts),
+            func.min(OutboxMessage.created_at),
+        ).where(OutboxMessage.sent_at.is_(None))).one()
+        return {"pending": pending, "exhausted": exhausted, "oldest_unsent_seconds":
+                max(0, int((now - oldest).total_seconds())) if oldest is not None else None}
+
+    def take_pending(self, limit: int, max_attempts: int, *, skip_locked: bool = True) -> list[OutboxMessage]:
         return list(
             self.session.scalars(
                 select(OutboxMessage)
                 .where(OutboxMessage.sent_at.is_(None), OutboxMessage.attempts < max_attempts)
                 .order_by(OutboxMessage.id)
                 .limit(limit)
-                .with_for_update(skip_locked=True)
+                .with_for_update(skip_locked=skip_locked)
             )
         )

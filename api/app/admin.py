@@ -6,11 +6,13 @@ from sqladmin import Admin, ModelView, action
 from sqladmin.audit import LoggingAuditBackend
 from sqladmin.authentication import AuthenticationBackend, get_current_user_id
 from sqlalchemy import func, select
+from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request
 from starlette.responses import RedirectResponse
 from wtforms import SelectField
 
 from app.db import SessionLocal, engine
+from app.errors import Forbidden
 from app.models import AuthSession, Club, Event, Registration, Room, User, OutboxMessage
 from app.security import SESSION_TTL, new_session_token, token_digest, verify_password
 from app.services.events import EventService
@@ -89,7 +91,9 @@ class EventAdmin(ModelView, model=Event):
     column_searchable_list = [Event.title]
     column_sortable_list = [Event.id, Event.starts_at, Event.status]
     column_default_sort = [(Event.starts_at, False)]
-    form_excluded_columns = [Event.created_at]
+    form_excluded_columns = [Event.created_at, Event.full_notice_queued]
+    # Статус меняется через действия.
+    form_edit_rules = ["title", "description", "club", "room", "starts_at", "ends_at", "capacity"]
     form_overrides = {"status": SelectField}
     form_args = {
         "status": {"choices": STATUSES},
@@ -119,6 +123,21 @@ class EventAdmin(ModelView, model=Event):
         }
         with SessionLocal() as session:
             EventService(UnitOfWork(session)).check_rules(fields, event_id=None if is_created else model.id)
+
+    async def update_model(self, request: Request, pk: str, data: dict) -> Event:
+        user_id = get_current_user_id(request)
+        def save() -> Event:
+            with SessionLocal() as session:
+                actor = session.get(User, user_id) if user_id is not None else None
+                if actor is None or actor.role != "admin" or not actor.is_active:
+                    raise Forbidden("Требуются права администратора")
+                fields = {k: data[k] for k in ("title", "description", "starts_at", "ends_at", "capacity")}
+                fields.update(club_id=int(data["club"]), room_id=int(data["room"]))
+                return EventService(UnitOfWork(session)).update(actor, int(pk), fields)
+
+        result = await run_in_threadpool(save)
+        await self._emit_audit(request, "update", pk, data)
+        return result
 
     async def _set_status(self, request: Request, new_status: str) -> RedirectResponse:
         pks = [pk for pk in request.query_params.get("pks", "").split(",") if pk]
@@ -181,6 +200,7 @@ class RegistrationAdmin(ModelView, model=Registration):
     column_list = [Registration.id, Registration.event, Registration.user, Registration.status, Registration.created_at]
 
 class OutboxAdmin(ModelView, model=OutboxMessage):
+    can_delete = False
     name = "Исходящее"
     name_plural = "Исходящие"
     icon = "fa-solid fa-envelope"
@@ -198,6 +218,6 @@ def setup_admin(app: FastAPI) -> Admin:
         authentication_backend=AdminAuth(secret_key=SECRET_KEY),
         audit_backend=LoggingAuditBackend(),
     )
-    for view in (EventAdmin, ClubAdmin, RoomAdmin, UserAdmin, RegistrationAdmin):
+    for view in (EventAdmin, ClubAdmin, RoomAdmin, UserAdmin, RegistrationAdmin, OutboxAdmin):
         admin.add_view(view)
     return admin

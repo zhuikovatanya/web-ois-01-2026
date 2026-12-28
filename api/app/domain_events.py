@@ -11,4 +11,8 @@ class EventRescheduled:
     starts_at: datetime
     ends_at: datetime
 
-DomainEvent = SeatsChanged | EventRescheduled
+@dataclass(frozen=True)
+class EventCancelled:
+    event_id: int
+
+DomainEvent = SeatsChanged | EventRescheduled | EventCancelled

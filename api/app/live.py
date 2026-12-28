@@ -20,6 +20,11 @@ def notify_seats(session: Session, event_id: int) -> None:
     payload = json.dumps({"event_id": event_id, "free_seats": free})
     session.execute(select(func.pg_notify(CHANNEL, payload)))
 
+def notify_cancelled(session: Session, event_id: int) -> None:
+    payload = json.dumps({"kind": "cancelled", "event_id": event_id})
+    session.execute(select(func.pg_notify(CHANNEL, payload)))
+
+
 def seats_snapshot(session: Session) -> list[dict]:
     rows = session.execute(
         select(Event.id, FREE_SEATS).where(Event.status == "published", Event.starts_at > func.now())

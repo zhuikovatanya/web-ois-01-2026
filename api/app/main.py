@@ -50,6 +50,7 @@ app = FastAPI(
     openapi_tags=TAGS,
 )
 
+app.add_exception_handler(DomainError, domain_error)
 app.add_middleware(RequestLogMiddleware)
 
 app.include_router(system.router)
