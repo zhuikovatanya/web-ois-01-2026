@@ -1,5 +1,5 @@
 import logging
-from datetime import datetime, timezone
+from app.clock import Clock, utc_now
 
 from app.auth import ensure_can_manage
 from app.errors import Conflict, NotFound
@@ -10,8 +10,9 @@ from app.uow import UnitOfWork
 logger = logging.getLogger("app.registrations")
 
 class RegistrationService:
-    def __init__(self, uow: UnitOfWork) -> None:
+    def __init__(self, uow: UnitOfWork, now: Clock = utc_now) -> None:
         self.uow = uow
+        self.now = now
 
     def register(self, user: User, event_id: int) -> Registration:
         event = self.uow.events.get(event_id, lock=True)
@@ -20,7 +21,7 @@ class RegistrationService:
 
         if event.status != "published":
             raise Conflict("Запись открыта только на опубликованные мероприятия")
-        if event.starts_at <= datetime.now(timezone.utc):
+        if event.starts_at <= self.now():
             raise Conflict("Мероприятие уже началось")
 
         if self.uow.registrations.is_registered(event_id, user.id):
@@ -43,7 +44,7 @@ class RegistrationService:
         registration = self.uow.registrations.find_active(event_id, user.id)
         if registration is None:
             raise NotFound("Вы не записаны на это мероприятие")
-        if registration.event.starts_at <= datetime.now(timezone.utc):
+        if registration.event.starts_at <= self.now():
             raise Conflict("Мероприятие уже началось — отменить запись нельзя")
         registration.status = "cancelled"
         self.uow.flush()

@@ -10,7 +10,7 @@ from tests.conftest import PASSWORD, PASSWORD_HASH, in_days
 
 STUDENTS = 8
 
-def test_last_seat_goes_to_exactly_one():
+def test_last_seat_goes_to_exactly_one(database):
     with SessionLocal() as db:
         club, room = Club(name="Гонка", slug="race"), Room(name="Гонка", building="Б", capacity=10)
         author = User(email="race-org@test.local", full_name="Орг", role="organizer", password_hash=PASSWORD_HASH)

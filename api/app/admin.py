@@ -10,6 +10,7 @@ from starlette.requests import Request
 from starlette.responses import RedirectResponse
 from wtforms import SelectField
 
+from app.errors import Conflict, NotFound
 from app.db import SessionLocal, engine
 from app.models import AuthSession, Club, Event, Registration, Room, User
 from app.security import SESSION_TTL, new_session_token, token_digest, verify_password
@@ -20,12 +21,6 @@ from app.uow import UnitOfWork
 SECRET_KEY = settings.secret_key
 
 TOMSK = timezone(timedelta(hours=7))
-STATUSES = [
-    ("pending", "на модерации"),
-    ("published", "опубликовано"),
-    ("rejected", "отклонено"),
-    ("cancelled", "отменено"),
-]
 ROLES = [("student", "студент"), ("organizer", "организатор"), ("admin", "администратор")]
 
 audit_log = logging.getLogger("sqladmin.audit")
@@ -89,10 +84,8 @@ class EventAdmin(ModelView, model=Event):
     column_searchable_list = [Event.title]
     column_sortable_list = [Event.id, Event.starts_at, Event.status]
     column_default_sort = [(Event.starts_at, False)]
-    form_excluded_columns = [Event.created_at]
-    form_overrides = {"status": SelectField}
+    form_excluded_columns = [Event.created_at, Event.status]
     form_args = {
-        "status": {"choices": STATUSES},
         "starts_at": {"display_timezone": TOMSK},
         "ends_at": {"display_timezone": TOMSK},
     }
@@ -122,16 +115,17 @@ class EventAdmin(ModelView, model=Event):
 
     async def _set_status(self, request: Request, new_status: str) -> RedirectResponse:
         pks = [pk for pk in request.query_params.get("pks", "").split(",") if pk]
-        with SessionLocal() as session:
-            for pk in pks:
-                event = session.get(Event, int(pk))
-                if event is not None and event.status == "pending":
-                    event.status = new_status
-                    audit_log.info(
-                        "audit action=%s identity=event pk=%s user_id=%s",
-                        new_status, pk, get_current_user_id(request),
-                    )
-            session.commit()
+        for pk in pks:
+            # Отдельная транзакция на строку: отказ не отменяет принятую часть набора.
+            with SessionLocal() as session:
+                try:
+                    EventService(UnitOfWork(session)).moderate(int(pk), new_status)
+                except (Conflict, NotFound):
+                    continue
+                audit_log.info(
+                    "audit action=%s identity=event pk=%s user_id=%s",
+                    new_status, pk, get_current_user_id(request),
+                )
         return RedirectResponse(request.url_for("admin:list", identity=self.identity), status_code=302)
 
     @action(name="publish", label="Опубликовать", confirmation_message="Опубликовать выбранные мероприятия?")

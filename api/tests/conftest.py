@@ -15,14 +15,13 @@ from app.models import User, Club, Event, Room
 
 TEST_DB = make_url(engine.url)
 
-if not TEST_DB.database.endswith("_test"):
-    raise RuntimeError(f"База {TEST_DB.database!r} - не тестовая, тесты её сотрут. Запускаем через make test")
-
 PASSWORD = "test-password-123"
 PASSWORD_HASH = hash_password(PASSWORD)
 
-@pytest.fixture(scope="session", autouse=True)
+@pytest.fixture(scope="session")
 def database():
+    if not TEST_DB.database or not TEST_DB.database.endswith("_test"):
+        raise RuntimeError(f"База {TEST_DB.database!r} не тестовая. Запускаем через make test")
     server = create_engine(TEST_DB.set(database="postgres"), isolation_level="AUTOCOMMIT")
     with server.connect() as conn:
         exists = conn.scalar(text("SELECT 1 FROM pg_database WHERE datname = :name"), {"name": TEST_DB.database})
@@ -38,7 +37,7 @@ def database():
     engine.dispose()
 
 @pytest.fixture
-def session():
+def session(database):
     connection = engine.connect()
     transaction = connection.begin()
     db = Session(bind=connection, join_transaction_mode="create_savepoint", expire_on_commit=False)

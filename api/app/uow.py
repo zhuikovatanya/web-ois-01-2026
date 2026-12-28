@@ -9,6 +9,7 @@ from app.errors import Conflict
 from app.repositories import CatalogRepository, EventRepository, RegistrationRepository
 
 CONSTRAINT_MESSAGES = {
+    "users_email_key": "Этот email уже зарегистрирован",
     "events_room_no_overlap": "Аудиторию только что заняли на это время",
     "registrations_one_active": "Вы уже записаны на это мероприятие",
 }

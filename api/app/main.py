@@ -29,7 +29,7 @@ TAGS = [
     {"name": "Служебное", "description": "Проверка, что сервис жив."},
 ]
 
-async def domain_error(requset: Request, exc: DomainError) -> JSONResponse:
+async def domain_error(request: Request, exc: DomainError) -> JSONResponse:
     code = next(code for kind, code in HTTP_STATUS.items() if isinstance(exc, kind))
     return JSONResponse({ "detail": exc.detail }, status_code=code)
 
@@ -42,11 +42,12 @@ async def lifespan(app: FastAPI):
 app = FastAPI(
     lifespan=lifespan,
     title="WEB-ОИС API",
-    description="API студенческой афиши мероприятий. Бизнес-правила BR-1…BR-10 — в docs/tz.md.",
+    description="API студенческой афиши мероприятий. Бизнес-правила BR-1…BR-11 — в docs/tz.md.",
     version="0.6.0",
     openapi_tags=TAGS,
 )
 
+app.add_exception_handler(DomainError, domain_error)
 app.add_middleware(RequestLogMiddleware)
 
 app.include_router(system.router)

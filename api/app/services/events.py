@@ -3,6 +3,7 @@ from datetime import date, datetime, time, timedelta, timezone
 
 from pydantic import ValidationError
 
+from app.clock import Clock, utc_now
 from app.auth import can_manage, ensure_can_manage
 from app.errors import NotFound, Conflict, Invalid
 from app.models import Event, User, Club
@@ -14,8 +15,9 @@ logger = logging.getLogger("app.events")
 TOMSK = timezone(timedelta(hours=7))
 
 class EventService:
-    def __init__(self, uow: UnitOfWork) -> None:
+    def __init__(self, uow: UnitOfWork, now: Clock = utc_now) -> None:
         self.uow = uow
+        self.now = now
 
     def list_published(
             self, *, club_id: int | None, date_from: date | None, date_to: date | None, page: int, size: int
@@ -76,6 +78,18 @@ class EventService:
             setattr(event, name, value)
         self.uow.commit()
         return self.uow.events.get_for_read(event_id)
+
+    def moderate(self, event_id: int, new_status: str) -> Event:
+        event = self.uow.events.get(event_id, lock=True)
+        if event is None:
+            raise NotFound("Мероприятие не найдено")
+        if event.status != "pending" or new_status not in {"published", "rejected"}:
+            raise Conflict("Можно опубликовать или отклонить только мероприятие на модерации")
+        if new_status == "published" and self.now() >= event.starts_at:
+            raise Conflict("Мероприятие уже началось — публиковать нельзя")
+        event.status = new_status
+        self.uow.commit()
+        return event
 
     def delete(self, user: User, event_id: int) -> None:
         event = self._get_managed(user, event_id)
